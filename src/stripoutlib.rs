@@ -106,7 +106,33 @@ fn determine_keep_output(cell: &JSONMap, default: bool, strip_regex: Option<&Reg
     }
 }
 
-/// If a regex is specified, return true if it matches the output and false otherwise.
+/// Join an nbformat "multiline string": either a string or a list of strings.
+fn multiline_string(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::String(text) => Some(text.clone()),
+        serde_json::Value::Array(lines) => Some(
+            lines
+                .iter()
+                .map(|line| line.as_str().unwrap_or(""))
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+/// MIME types that nbformat stores base64-encoded. Matching a regex against
+/// their encoded bytes is meaningless, so they are skipped.
+fn is_binary_mime_type(mime_type: &str) -> bool {
+    (mime_type.starts_with("image/") && mime_type != "image/svg+xml")
+        || mime_type == "application/pdf"
+}
+
+/// Determine whether a cell output matches a regex.
+///
+/// Every text a reader can see in the output is checked: the text of a stream,
+/// the name, value and traceback of an error, and every representation of
+/// display data (text/plain, text/html, JSON, SVG, ...) other than base64
+/// encoded binary data.
 ///
 /// See https://nbformat.readthedocs.io/en/latest/format_description.html for the
 /// notebook file spec.
@@ -123,34 +149,39 @@ fn output_matches_regex(
         .as_str()
         .ok_or("Cell output type is not a string; notebook data is malformed.")?;
 
-    let data = match output_type {
+    let texts: Vec<String> = match output_type {
         "stream" => {
-            output
+            let text = output
                 .get("text")
-                .ok_or("Cell output of type 'stream' does not have 'text' key; notebook is malformed.")?
+                .ok_or("Cell output of type 'stream' does not have 'text' key; notebook is malformed.")?;
+            vec![multiline_string(text)
+                .ok_or("Cell output of type 'stream' has non-text 'text'; notebook is malformed.")?]
         },
         "display_data" | "execute_result" => {
             output
                 .get("data")
-                .ok_or(format!("Cell output of type '{}' does not have 'data' key; notebook is malformed.", output_type))?
-                .get("text/plain")
-                .ok_or(format!("Cell output of type '{}' does not have 'text/plain' key in its 'data' value; notebook is malformed.", output_type))?
+                .and_then(|data| data.as_object())
+                .ok_or(format!("Cell output of type '{}' does not have a 'data' map; notebook is malformed.", output_type))?
+                .iter()
+                .filter(|(mime_type, _)| !is_binary_mime_type(mime_type))
+                .map(|(_, value)| multiline_string(value).unwrap_or_else(|| value.to_string()))
+                .collect()
         },
         "error" => {
-            return Ok(false)
-        }
+            let mut texts: Vec<String> = ["ename", "evalue"]
+                .iter()
+                .filter_map(|key| output.get(*key).and_then(|value| value.as_str()))
+                .map(str::to_string)
+                .collect();
+            if let Some(serde_json::Value::Array(lines)) = output.get("traceback") {
+                texts.extend(lines.iter().filter_map(|line| line.as_str()).map(str::to_string));
+            }
+            texts
+        },
         _ => return Err("Malformed cell output type.".to_string())
     };
 
-    let joined = data
-        .as_array()
-        .ok_or("Could not get contents of a cell output.")?
-        .iter()
-        .map(|line| line.as_str().unwrap_or("").to_string())
-        .collect::<Vec<String>>()
-        .join("");
-
-    Ok(strip_regex.is_match(&joined))
+    Ok(texts.iter().any(|text| strip_regex.is_match(text)))
 }
 
 // TODO: add custom errors instead of returning a string

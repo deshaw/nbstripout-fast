@@ -128,6 +128,101 @@ def test_keep_output_tag():
     assert sum(len(cell.get("outputs", [])) for cell in stripped_notebook.cells) == 1
 
 
+def _strip_single_output(output, strip_regex):
+    nb = {
+        "nbformat": 4,
+        "nbformat_minor": 5,
+        "metadata": {},
+        "cells": [
+            {
+                "cell_type": "code",
+                "id": "a",
+                "metadata": {},
+                "execution_count": 1,
+                "source": "",
+                "outputs": [output],
+            }
+        ],
+    }
+    stripped = json.loads(
+        stripout(
+            json.dumps(nb),
+            keep_output=True,
+            keep_count=False,
+            extra_keys=[],
+            drop_empty_cells=False,
+            strip_regex=strip_regex,
+        )
+    )
+    return stripped["cells"][0]["outputs"]
+
+
+SECRET = "sk-live-9f8e7d"
+SECRET_REGEX = r"sk-live-[0-9a-f]+"
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        # nbformat multiline strings may be a string or a list of strings
+        {"output_type": "stream", "name": "stdout", "text": f"key={SECRET}\n"},
+        {"output_type": "stream", "name": "stdout", "text": ["key=", f"{SECRET}\n"]},
+        {
+            "output_type": "error",
+            "ename": "ConnectionError",
+            "evalue": f"https://api.example.com/?token={SECRET}",
+            "traceback": [],
+        },
+        {
+            "output_type": "error",
+            "ename": "ConnectionError",
+            "evalue": "",
+            "traceback": [f"\x1b[0;31mConnectionError\x1b[0m: token={SECRET}"],
+        },
+        {
+            "output_type": "execute_result",
+            "execution_count": 1,
+            "metadata": {},
+            # e.g. a DataFrame whose text/plain repr truncates the value
+            "data": {"text/plain": "token  sk-live-...", "text/html": f"<td>{SECRET}</td>"},
+        },
+        {
+            "output_type": "display_data",
+            "metadata": {},
+            "data": {"application/json": {"api_key": SECRET}},
+        },
+        {
+            "output_type": "display_data",
+            "metadata": {},
+            "data": {"image/svg+xml": [f"<svg><text>{SECRET}</text></svg>"]},
+        },
+    ],
+    ids=["stream-str", "stream-list", "error-evalue", "error-traceback", "html", "json", "svg"],
+)
+def test_strip_regex_checks_all_output_text(output):
+    assert _strip_single_output(output, SECRET_REGEX) == []
+
+
+def test_strip_regex_ignores_binary_data():
+    # base64 encoded images are not text a reader can see
+    output = {
+        "output_type": "display_data",
+        "metadata": {},
+        "data": {"image/png": "QUJDREVGR0g=\n", "text/plain": "<Figure>"},
+    }
+    assert _strip_single_output(output, "QUJD") == [output]
+
+
+def test_strip_regex_keeps_non_matching_output():
+    output = {
+        "output_type": "error",
+        "ename": "ValueError",
+        "evalue": "bad value",
+        "traceback": ["ValueError: bad value"],
+    }
+    assert _strip_single_output(output, SECRET_REGEX) == [output]
+
+
 def test_extra_keys():
     stripped_notebook = _stripout_helper(
         executed_nb, extra_keys=DEFAULT_EXTRA_KEYS + ["cell.id"]
