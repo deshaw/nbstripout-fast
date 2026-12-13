@@ -107,15 +107,11 @@ fn determine_keep_output(cell: &JSONMap, default: bool, strip_regex: Option<&Reg
 }
 
 /// Join an nbformat "multiline string": either a string or a list of strings.
+/// Returns None for any other value, such as a JSON array of objects.
 fn multiline_string(value: &serde_json::Value) -> Option<String> {
     match value {
         serde_json::Value::String(text) => Some(text.clone()),
-        serde_json::Value::Array(lines) => Some(
-            lines
-                .iter()
-                .map(|line| line.as_str().unwrap_or(""))
-                .collect(),
-        ),
+        serde_json::Value::Array(lines) => lines.iter().map(|line| line.as_str()).collect(),
         _ => None,
     }
 }

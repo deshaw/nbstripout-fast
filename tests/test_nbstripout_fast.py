@@ -194,10 +194,24 @@ SECRET_REGEX = r"sk-live-[0-9a-f]+"
         {
             "output_type": "display_data",
             "metadata": {},
+            "data": {"application/json": [{"api_key": SECRET}]},
+        },
+        {
+            "output_type": "display_data",
+            "metadata": {},
             "data": {"image/svg+xml": [f"<svg><text>{SECRET}</text></svg>"]},
         },
     ],
-    ids=["stream-str", "stream-list", "error-evalue", "error-traceback", "html", "json", "svg"],
+    ids=[
+        "stream-str",
+        "stream-list",
+        "error-evalue",
+        "error-traceback",
+        "html",
+        "json",
+        "json-array",
+        "svg",
+    ],
 )
 def test_strip_regex_checks_all_output_text(output):
     assert _strip_single_output(output, SECRET_REGEX) == []
