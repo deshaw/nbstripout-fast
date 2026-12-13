@@ -87,7 +87,7 @@ fn determine_keep_output(cell: &JSONMap, default: bool, strip_regex: Option<&Reg
                     // options
                     result.push(false);
                 } else if has_keep_output_tag || has_keep_output_metadata {
-                    result.push(true);
+                    result.push(keep_output_metadata || has_keep_output_tag);
                 } else {
                     result.push(default);
                 }
@@ -98,7 +98,7 @@ fn determine_keep_output(cell: &JSONMap, default: bool, strip_regex: Option<&Reg
             // Regex not provided; if metadata or tags request we keep it, then keep it; otherwise
             // revert to `default` behavior
             if has_keep_output_metadata || has_keep_output_tag {
-                make_filled_output(true)
+                make_filled_output(keep_output_metadata || has_keep_output_tag)
             } else {
                 make_filled_output(default)
             }
