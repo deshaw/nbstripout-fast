@@ -128,6 +128,26 @@ def test_keep_output_tag():
     assert sum(len(cell.get("outputs", [])) for cell in stripped_notebook.cells) == 1
 
 
+@pytest.mark.parametrize("keep_output", [True, False])
+def test_keep_output_metadata_false(keep_output):
+    # An explicit `keep_output: false` in cell metadata strips that cell,
+    # even when keep_output is on globally (matches nbstripout).
+    copied_executed_nb = deepcopy(executed_nb)
+    copied_executed_nb.cells[1]["metadata"]["keep_output"] = False
+    stripped_notebook = _stripout_helper(copied_executed_nb, keep_output=keep_output)
+
+    assert stripped_notebook.cells[1]["outputs"] == []
+
+
+def test_keep_output_metadata_true():
+    copied_executed_nb = deepcopy(executed_nb)
+    copied_executed_nb.cells[1]["metadata"]["keep_output"] = True
+    stripped_notebook = _stripout_helper(copied_executed_nb, keep_output=False)
+
+    assert sum(len(cell.get("outputs", [])) for cell in stripped_notebook.cells) == 1
+    assert len(stripped_notebook.cells[1]["outputs"]) == 1
+
+
 def test_extra_keys():
     stripped_notebook = _stripout_helper(
         executed_nb, extra_keys=DEFAULT_EXTRA_KEYS + ["cell.id"]
